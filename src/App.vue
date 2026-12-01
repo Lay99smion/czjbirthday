@@ -23,8 +23,16 @@ import SecretNote from "./components/SecretNote.vue";
 import BirdLetter from "./components/BirdLetter.vue";
 import BirthdayTicket from "./components/BirthdayTicket.vue";
 import BirthdayCountdown from "./components/BirthdayCountdown.vue";
-import { birthdayCountdownConfig, canAccessBirthday } from "./birthdayCountdown";
-import { initialBirthdayStage, rememberBirthdayOpening, resolveBirthdaySessionDeadline } from "./birthdaySession";
+import BirthdayAwards from "./components/BirthdayAwards.vue";
+import {
+  birthdayCountdownConfig,
+  canAccessBirthday,
+} from "./birthdayCountdown";
+import {
+  initialBirthdayStage,
+  rememberBirthdayOpening,
+  resolveBirthdaySessionDeadline,
+} from "./birthdaySession";
 import { albumPhotos as photos } from "./memories";
 import { preloadMemoryPhotos } from "./memoryPhotos";
 import { assetUrl } from "./assets";
@@ -36,13 +44,19 @@ import {
 } from "./puzzle";
 
 const SECRET = new URLSearchParams(location.search).get("secret") === "yl";
-const SecretRoom = defineAsyncComponent(() => import("./components/SecretRoom.vue"));
+const SecretRoom = defineAsyncComponent(
+  () => import("./components/SecretRoom.vue"),
+);
 const loadCakeIntro = () => import("./components/CakeIntro.vue");
 const CakeIntro = defineAsyncComponent(loadCakeIntro);
-const BirthdayRadio = defineAsyncComponent(() => import("./components/BirthdayRadio.vue"));
+const BirthdayRadio = defineAsyncComponent(
+  () => import("./components/BirthdayRadio.vue"),
+);
 const WISH_PAGE = new URLSearchParams(location.search).get("page") === "wishes";
-const RADIO_PAGE = !SECRET && new URLSearchParams(location.search).get("page") === "radio";
-const HOME_RETURN_LINK = new URLSearchParams(location.search).get("page") === "home";
+const RADIO_PAGE =
+  !SECRET && new URLSearchParams(location.search).get("page") === "radio";
+const HOME_RETURN_LINK =
+  new URLSearchParams(location.search).get("page") === "home";
 const navigationType = performance.getEntriesByType("navigation")[0]?.type;
 const RETURNING_HOME = HOME_RETURN_LINK && navigationType !== "reload";
 const birthdayName = "陈照敬";
@@ -54,9 +68,17 @@ const warpCharacterUrl = assetUrl("/labixiaoxin.png");
 const birthdayMusic = createBirthdayMusic();
 const memoryFilmMusic = createMemoryFilmMusic();
 const countdownMusic = createCountdownMusic();
-const birthdayDeadline = resolveBirthdaySessionDeadline(birthdayCountdownConfig);
+const birthdayDeadline = resolveBirthdaySessionDeadline(
+  birthdayCountdownConfig,
+);
 const birthdayUnlocked = ref(canAccessBirthday(birthdayDeadline));
-const stage = ref(initialBirthdayStage({ deadline: birthdayDeadline, returningHome: RETURNING_HOME, navigationType }));
+const stage = ref(
+  initialBirthdayStage({
+    deadline: birthdayDeadline,
+    returningHome: RETURNING_HOME,
+    navigationType,
+  }),
+);
 let birthdayGateTimer = null;
 const opened = ref(false);
 const isOpening = ref(false);
@@ -65,8 +87,14 @@ const introSoundReady = ref(false);
 const countdownMusicReady = ref(false);
 let introSoundRequest = 0;
 let countdownMusicRequest = 0;
-const countdownActive = computed(() => !birthdayUnlocked.value || (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage.value === "countdown"));
-const openingSoundReady = computed(() => countdownActive.value ? countdownMusicReady.value : introSoundReady.value);
+const countdownActive = computed(
+  () =>
+    !birthdayUnlocked.value ||
+    (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage.value === "countdown"),
+);
+const openingSoundReady = computed(() =>
+  countdownActive.value ? countdownMusicReady.value : introSoundReady.value,
+);
 const letterAudioActive = ref(false);
 const photoOpen = ref(false);
 const memoryTransitionActive = ref(false);
@@ -89,10 +117,11 @@ const ticketEntry = ref(null);
 const puzzleTiles = ref(createScrambledPuzzle());
 const selectedTile = ref(null);
 const puzzleSolved = ref(false);
+const awardsComplete = ref(false);
 const photoIndex = ref(0);
 const photoBusy = ref(false);
 const starCanvas = ref(null);
-const stageOrder = ["main", "letter", "puzzle", "cake"];
+const stageOrder = ["main", "letter", "puzzle", "awards", "cake"];
 const currentStep = computed(() => stageOrder.indexOf(stage.value));
 const placedCount = computed(() => countPlacedTiles(puzzleTiles.value));
 const openingImages = [];
@@ -201,11 +230,30 @@ function clearCelebration() {
   celebrationCalls.clear();
 }
 function playUiSound(kind, detail) {
-  if (soundOn.value && !letterAudioActive.value) birthdayMusic.effect(kind, detail);
+  if (soundOn.value && !letterAudioActive.value)
+    birthdayMusic.effect(kind, detail);
+}
+
+async function prepareAwardSound() {
+  if (
+    disposing ||
+    !soundOn.value ||
+    letterAudioActive.value ||
+    document.hidden ||
+    stage.value !== "awards"
+  )
+    return false;
+  try {
+    // Call resume directly from the ceremony/preview button's click handler.
+    return await birthdayMusic.unlock();
+  } catch {
+    return false;
+  }
 }
 
 async function startCountdownMusic() {
-  if (!soundOn.value || !countdownActive.value || document.hidden || disposing) return;
+  if (!soundOn.value || !countdownActive.value || document.hidden || disposing)
+    return;
   const request = ++countdownMusicRequest;
   try {
     const playing = await countdownMusic.start();
@@ -237,7 +285,12 @@ async function unlockIntroSound() {
   const request = ++introSoundRequest;
   try {
     const ready = await birthdayMusic.unlock();
-    if (request === introSoundRequest && !disposing && !document.hidden && soundOn.value)
+    if (
+      request === introSoundRequest &&
+      !disposing &&
+      !document.hidden &&
+      soundOn.value
+    )
       introSoundReady.value = ready;
   } catch {
     if (request === introSoundRequest) introSoundReady.value = false;
@@ -247,10 +300,13 @@ async function unlockIntroSound() {
 function unlockIntroSoundFromGesture(event) {
   if (
     !soundOn.value ||
-    (!countdownActive.value && (SECRET || WISH_PAGE || RADIO_PAGE || stage.value !== "intro")) ||
-    (openingSoundReady.value && (introSoundReady.value || SECRET || WISH_PAGE || RADIO_PAGE)) ||
+    (!countdownActive.value &&
+      (SECRET || WISH_PAGE || RADIO_PAGE || stage.value !== "intro")) ||
+    (openingSoundReady.value &&
+      (introSoundReady.value || SECRET || WISH_PAGE || RADIO_PAGE)) ||
     event.target.closest?.(".intro-sound-button")
-  ) return;
+  )
+    return;
   unlockOpeningSound();
 }
 
@@ -419,6 +475,11 @@ function startMusic() {
   if (stage.value === "main") {
     birthdayMusic.pause();
     memoryFilmMusic.start().catch(onMusicError);
+  } else if (stage.value === "awards") {
+    memoryFilmMusic.pause();
+    // The ceremony shares this context: stop the song without suspending audio.
+    birthdayMusic.stopPlayback();
+    prepareAwardSound();
   } else {
     memoryFilmMusic.pause();
     birthdayMusic.start().catch(onMusicError);
@@ -455,6 +516,7 @@ watch(
   stage,
   (next, previous) => {
     if (previous === "intro") birthdayMusic.pause();
+    if (previous === "awards") birthdayMusic.stopAwardEffects();
     if (stage.value === "main") birthdayMusic.pause();
     else memoryFilmMusic.pause();
     if (
@@ -515,6 +577,7 @@ function goStage(next) {
     !opened.value ||
     (stage.value === "main" && next !== "letter") ||
     (stage.value === "letter" && !letterReady.value) ||
+    (stage.value === "awards" && next === "cake" && !awardsComplete.value) ||
     stage.value === "stars" ||
     candleOut.value
   )
@@ -522,7 +585,7 @@ function goStage(next) {
   if (next === "ending") return;
   stopHold();
   stopMicrophone();
-  if (stage.value === "cake" && next === "puzzle") {
+  if (stage.value === "awards" && next === "puzzle") {
     puzzleSolved.value = false;
     selectedTile.value = null;
     puzzleTiles.value = createScrambledPuzzle();
@@ -575,6 +638,7 @@ function restartExperience() {
   photoOpen.value = false;
   memoryTransitionActive.value = false;
   puzzleSolved.value = false;
+  awardsComplete.value = false;
   selectedTile.value = null;
   puzzleTiles.value = createScrambledPuzzle();
 }
@@ -607,7 +671,7 @@ function tapPuzzle(position) {
     heartTimer?.kill();
     heartTimer = gsap.delayedCall(5, () => {
       heartOpen.value = false;
-      goStage("cake");
+      goStage("awards");
     });
   }
 }
@@ -623,7 +687,7 @@ function onTouchEnd(event) {
     warpActive.value ||
     heartOpen.value ||
     fireworksActive.value ||
-    ["ending", "stars", "main", "ticket"].includes(stage.value)
+    ["ending", "stars", "main", "ticket", "awards"].includes(stage.value)
   )
     return;
   const dy = (event.changedTouches[0]?.clientY || 0) - touchY;
@@ -885,9 +949,19 @@ function onVisibility() {
     warpEffect?.resume();
     fireworksEffect?.resume();
     gsap.globalTimeline.resume();
-    if (renderer && !frame && !["cover", "intro", "countdown"].includes(stage.value)) animateStars();
+    if (
+      renderer &&
+      !frame &&
+      !["cover", "intro", "countdown"].includes(stage.value)
+    )
+      animateStars();
     if (soundOn.value && opened.value) startMusic();
-    else if (soundOn.value && (countdownActive.value || (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage.value === "intro"))) unlockOpeningSound();
+    else if (
+      soundOn.value &&
+      (countdownActive.value ||
+        (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage.value === "intro"))
+    )
+      unlockOpeningSound();
   }
 }
 
@@ -896,7 +970,10 @@ onMounted(() => {
     // Autoplay when allowed; the first page gesture retries a blocked context.
     unlockOpeningSound();
     for (const event of ["pointerdown", "touchend", "keydown"])
-      document.addEventListener(event, unlockIntroSoundFromGesture, { capture: true, passive: true });
+      document.addEventListener(event, unlockIntroSoundFromGesture, {
+        capture: true,
+        passive: true,
+      });
   }
   // The return flag applies to this navigation only; refreshing starts the opening.
   if (HOME_RETURN_LINK) {
@@ -941,473 +1018,555 @@ onBeforeUnmount(() => {
 
 <template>
   <button
-    v-if="countdownActive || (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage === 'intro')"
+    v-if="
+      countdownActive ||
+      (!SECRET && !WISH_PAGE && !RADIO_PAGE && stage === 'intro')
+    "
     class="intro-sound-button"
     type="button"
     :aria-pressed="soundOn && openingSoundReady"
     @click.stop="toggleIntroSound"
   >
-    <span aria-hidden="true">{{ soundOn && openingSoundReady ? '♫' : '♪' }}</span>
-    {{ countdownActive ? (!soundOn ? '音乐已关闭' : countdownMusicReady ? '音乐已开启' : '轻点播放音乐') : (!soundOn ? '音效已关闭' : introSoundReady ? '音效已开启' : '轻点开启音效') }}
+    <span aria-hidden="true">{{
+      soundOn && openingSoundReady ? "♫" : "♪"
+    }}</span>
+    {{
+      countdownActive
+        ? !soundOn
+          ? "音乐已关闭"
+          : countdownMusicReady
+            ? "音乐已开启"
+            : "轻点播放音乐"
+        : !soundOn
+          ? "音效已关闭"
+          : introSoundReady
+            ? "音效已开启"
+            : "轻点开启音效"
+    }}
   </button>
-  <BirthdayCountdown v-if="!birthdayUnlocked" :name="birthdayName" :deadline="birthdayDeadline" @complete="finishBirthdayCountdown" />
+  <BirthdayCountdown
+    v-if="!birthdayUnlocked"
+    :name="birthdayName"
+    :deadline="birthdayDeadline"
+    @complete="finishBirthdayCountdown"
+  />
   <template v-else>
-  <WishWall v-if="WISH_PAGE" :home-href="homeUrl" />
-  <BirthdayRadio v-else-if="RADIO_PAGE" :home-href="homeUrl" />
-  <main
-    v-else
-    ref="shell"
-    class="app-shell"
-    :class="{ 'memory-transition': memoryTransitionActive }"
-    @pointermove="onPointerMove"
-    @pointerleave="resetParallax"
-    @touchstart.passive="onTouchStart"
-    @touchend.passive="onTouchEnd"
-  >
-    <div class="ambient ambient-one"></div>
-    <div class="ambient ambient-two"></div>
+    <WishWall v-if="WISH_PAGE" :home-href="homeUrl" />
+    <BirthdayRadio v-else-if="RADIO_PAGE" :home-href="homeUrl" />
+    <main
+      v-else
+      ref="shell"
+      class="app-shell"
+      :class="{ 'memory-transition': memoryTransitionActive }"
+      @pointermove="onPointerMove"
+      @pointerleave="resetParallax"
+      @touchstart.passive="onTouchStart"
+      @touchend.passive="onTouchEnd"
+    >
+      <div class="ambient ambient-one"></div>
+      <div class="ambient ambient-two"></div>
 
-    <SecretRoom
-      v-if="SECRET"
-      :name="birthdayName"
-      :home-href="homeUrl"
-      :character-src="warpCharacterUrl"
-    />
+      <SecretRoom
+        v-if="SECRET"
+        :name="birthdayName"
+        :home-href="homeUrl"
+        :character-src="warpCharacterUrl"
+      />
 
-    <template v-else>
-      <Transition name="countdown-opening">
-        <BirthdayCountdown v-if="stage === 'countdown'" :name="birthdayName" :deadline="birthdayDeadline" @complete="startCakeIntro" />
-      </Transition>
-      <Transition name="cake-opening">
-        <CakeIntro
-          v-if="stage === 'intro'"
-          :name="birthdayName"
-          :date="birthdayDate"
-          @complete="showBirthdayCover"
-          @sound="playUiSound"
-        />
-      </Transition>
-      <canvas ref="starCanvas" class="star-canvas" aria-hidden="true"></canvas>
-      <div class="star-fallback" aria-hidden="true"></div>
-      <div class="orbit orbit-one" aria-hidden="true"></div>
-      <div class="orbit orbit-two" aria-hidden="true"></div>
-
-      <header v-if="opened" class="topbar">
-        <button
-          class="icon-button moon-button"
-          type="button"
-          aria-label="小月亮，轻点看看"
-          @click="tapMoon"
-        >
-          ☾
-        </button>
-        <small class="moon-whisper">轻点五下 · 月光里，也许藏着一点秘密</small>
-        <div class="topbar-center">
-          <span class="topbar-label">A NIGHT FOR YOU <span>✦</span></span>
-        </div>
-        <a class="wish-wall-nav-link wish-wall-entry" :href="wishWallUrl"
-          >祝福墙</a
-        >
-        <button
-          class="icon-button sound-button"
-          type="button"
-          :aria-label="soundOn ? '关闭音乐' : '开启音乐'"
-          :aria-pressed="soundOn"
-          @click="toggleMusic"
-        >
-          ♫<i v-if="!soundOn" class="sound-slash" aria-hidden="true"></i>
-        </button>
-      </header>
-
-      <section v-if="stage === 'cover'" class="cover-page">
-        <div class="cover-stars" aria-hidden="true">✦ <span>✧</span> ✦</div>
-        <div class="cover-content">
-          <div class="cover-kicker">
-            <span class="line"></span> {{ birthdayDate }} · 写给{{
-              birthdayName
-            }}的生日信
-            <span class="line"></span>
-          </div>
-          <h1>今晚，<br /><em>有一束光</em>为你亮起</h1>
-          <p class="cover-subtitle">
-            {{ birthdayName }}，把这份小小的惊喜送给你
-          </p>
-          <button
-            class="envelope-wrap"
-            type="button"
-            :aria-label="`点击打开送给${birthdayName}的生日祝福`"
-            @click="openEnvelope"
-          >
-            <span class="envelope-glow"></span>
-            <span class="envelope-letter"
-              ><span>TO {{ birthdayName }}</span
-              ><b>♡</b></span
-            >
-            <span class="envelope"
-              ><span class="envelope-back"></span
-              ><span class="envelope-flap"></span
-              ><span class="envelope-front"></span
-              ><span class="wax-seal">✦</span></span
-            >
-          </button>
-          <button class="open-prompt" type="button" @click="openEnvelope">
-            点击打开 <span>↗</span>
-          </button>
-        </div>
-        <div class="cover-bottom">
-          <a class="radio-nav-entry" :href="radioUrl">小弟的生日电台 <span aria-hidden="true">✦</span></a>
-          <a class="wish-wall-entry" :href="wishWallUrl"
-            >写一份祝福 <span>↗</span></a
-          >
-        </div>
-      </section>
-
-      <template v-else-if="!['countdown', 'intro'].includes(stage)">
-        <section v-if="stage === 'main'" class="scene-page memory-page">
-          <MemoryFilm
-            :paused="warpActive || warpLeaving || photoOpen"
-            @departing="memoryTransitionActive = $event"
-            @complete="goStage('letter')"
+      <template v-else>
+        <Transition name="countdown-opening">
+          <BirthdayCountdown
+            v-if="stage === 'countdown'"
+            :name="birthdayName"
+            :deadline="birthdayDeadline"
+            @complete="startCakeIntro"
           />
-        </section>
-
-        <section v-if="stage === 'letter'" class="scene-page letter-page">
-          <GiftLetter
+        </Transition>
+        <Transition name="cake-opening">
+          <CakeIntro
+            v-if="stage === 'intro'"
             :name="birthdayName"
             :date="birthdayDate"
-            @ready="letterReady = true"
+            @complete="showBirthdayCover"
             @sound="playUiSound"
-            @voice="onLetterAudio"
-            @next="goStage('puzzle')"
           />
-        </section>
-
-        <section v-if="stage === 'puzzle'" class="scene-page puzzle-page">
-          <div class="stage-content puzzle-content">
-            <span class="section-kicker">A LITTLE PIECE OF LOVE</span>
-            <h2>把惊喜<span>拼完整</span></h2>
-            <p class="puzzle-intro">
-              轻点两块碎片交换位置，<br />拼好后有彩蛋！
-            </p>
-            <div class="puzzle-reference">
-              <img
-                :src="assetUrl('/pic2.webp')"
-                loading="lazy"
-                alt="拼图完成参考图"
-              /><span>参考图</span>
-            </div>
-            <div class="puzzle-grid" role="group" aria-label="九块生日照片拼图">
-              <button
-                v-for="(piece, position) in puzzleTiles"
-                :key="position"
-                class="puzzle-tile"
-                :class="{
-                  selected: selectedTile === position,
-                  placed: piece === position,
-                }"
-                :style="{
-                  backgroundPosition: `${(piece % 3) * 50}% ${Math.floor(piece / 3) * 50}%`,
-                  backgroundImage: `url('${assetUrl('/pic2.webp')}')`,
-                }"
-                type="button"
-                :aria-label="`第 ${position + 1} 格，拼图碎片`"
-                :aria-pressed="selectedTile === position"
-                @click="tapPuzzle(position)"
-              ></button>
-            </div>
-            <div class="puzzle-bottom">
-              <span
-                >已归位 <b>{{ placedCount }}</b> / 9</span
-              ><button type="button" @click="resetPuzzle">重新打乱 ↻</button>
-            </div>
-            <p class="puzzle-hint">选中一块，再点另一块交换</p>
-            <button class="puzzle-next" type="button" @click="goStage('cake')">
-              下一步 · 去许愿 <span>↗</span>
-            </button>
-          </div>
-        </section>
-
-        <section v-if="stage === 'cake'" class="scene-page cake-page">
-          <div class="stage-content cake-content">
-            <span class="section-kicker">MAKE A WISH</span>
-            <h2>许个愿吧，<br /><em>今天你是主角。</em></h2>
-            <p class="cake-intro">
-              闭上眼睛想一想，<br />然后轻轻吹灭这支蜡烛。
-            </p>
-            <div
-              class="cake-art"
-              role="img"
-              :aria-label="
-                candleOut
-                  ? '蜡烛已熄灭，白烟正在升起的生日蛋糕'
-                  : '一块点着蜡烛的生日蛋糕'
-              "
-            >
-              <div class="cake-spark s1">✧</div>
-              <div class="cake-spark s2">✦</div>
-              <div class="cake-spark s3">✧</div>
-              <div class="flame" :class="{ extinguished: candleOut }">
-                <span></span>
-              </div>
-              <div v-if="smokeVisible" class="candle-smoke" aria-hidden="true">
-                <i v-for="n in 6" :key="n" :style="{ '--i': n }"></i>
-              </div>
-              <div class="wick"></div>
-              <div class="candle"><i></i><i></i><i></i></div>
-              <div class="cake-icing"><i></i><i></i><i></i><i></i><i></i></div>
-              <div class="cake-top"></div>
-              <div class="cake-layer">
-                <span class="cake-dots">✦ &nbsp; ✦ &nbsp; ✦</span>
-              </div>
-              <div class="cake-base"></div>
-              <div class="cake-plate"></div>
-            </div>
-            <div class="wish-actions">
-              <button
-                class="mic-button"
-                :class="{ listening: micState === 'listening' }"
-                type="button"
-                :disabled="candleOut"
-                @click="startMicrophone"
-              >
-                <span class="mic-icon" aria-hidden="true">◉</span
-                >{{
-                  micState === "listening"
-                    ? "正在听你吹气…"
-                    : "启用麦克风吹蜡烛"
-                }}
-              </button>
-              <p
-                v-if="micState === 'denied' || micState === 'unavailable'"
-                class="mic-note"
-              >
-                麦克风不可用，长按蜡烛也能许愿。
-              </p>
-              <div class="or-line"><span>或者</span></div>
-              <button
-                class="hold-button"
-                type="button"
-                :disabled="candleOut"
-                @pointerdown="startHold"
-                @pointerup="stopHold"
-                @pointercancel="stopHold"
-                @pointerleave="stopHold"
-                @contextmenu.prevent
-              >
-                <span
-                  class="hold-fill"
-                  :style="{ width: holdProgress + '%' }"
-                ></span
-                ><span class="hold-label">{{
-                  candleOut ? "愿望已藏进这一缕白烟里" : "长按这里 2 秒吹灭蜡烛"
-                }}</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <Transition name="finale-scene">
-          <StarCollection
-            v-if="stage === 'stars' && !fireworksActive"
-            key="stars"
-            @sound="playUiSound"
-            @complete="stage = 'ending'"
-          />
-
-          <section
-            v-else-if="stage === 'ending'"
-            key="ending"
-            class="scene-page ending-page"
-          >
-            <div class="birthday-rain" aria-hidden="true">
-              <span v-for="n in 15" :key="n" :style="{ '--i': n }">{{
-                n % 2 ? "🎂" : "⭐️"
-              }}</span>
-            </div>
-            <div class="stage-content ending-content">
-              <div class="ending-icon">✦</div>
-              <span class="section-kicker">YOUR WISH IS ON ITS WAY</span>
-              <h2>生日快乐🎂<br /><em>祝你永远18岁</em></h2>
-              <p>新的一岁，平安、热烈、自由。<br />所有美好，都会如约而至。</p>
-              <div class="ending-line"></div>
-              <span class="ending-love">生日快乐，{{ birthdayName }}</span>
-              <SecretNote @secret="openSecretLetter" />
-              <div class="ending-actions">
-                <button
-                  ref="ticketEntry"
-                  class="ticket-entry"
-                  type="button"
-                  @click="openBirthdayTicket"
-                >
-                  制作生日纪念票 <span>↗</span>
-                </button>
-                <button
-                  class="restart-button"
-                  type="button"
-                  @click="restartExperience"
-                >
-                  从头再看一遍 <span>↺</span>
-                </button>
-              </div>
-            </div>
-            <footer>
-              <a class="radio-ending-link" :href="radioUrl">还有一段信号，留给你 <span aria-hidden="true">✦</span></a>
-              <span>Made with ❤️ by Lay</span>
-            </footer>
-          </section>
         </Transition>
-
-        <BirthdayTicket
-          v-if="stage === 'ticket'"
-          :name="birthdayName"
-          :date="birthdayDate"
-          :photo="assetUrl('/time1.webp')"
-          :initial-wish="latestWish"
-          @wish="latestWish = $event"
-          @back="returnFromTicket"
-        />
-
-        <nav
-          v-if="!['ending', 'stars', 'ticket'].includes(stage)"
-          class="step-nav"
-          aria-label="页面进度"
-        >
-          <span
-            v-for="(item, i) in stageOrder"
-            :key="item"
-            :class="{ active: currentStep === i }"
-          ></span>
-        </nav>
-      </template>
-
-      <Transition name="courier-scene" @after-leave="restoreSecretFocus">
-        <BirdLetter v-if="secretLetterOpen" @close="secretLetterOpen = false" />
-      </Transition>
-
-      <div
-        v-if="heartOpen"
-        class="heart-overlay"
-        role="status"
-        aria-live="polite"
-        @touchstart.stop
-        @touchend.stop
-      >
-        <span class="heart-kicker">YOU FOUND IT</span>
-        <div class="beating-heart" aria-hidden="true">♥</div>
-        <svg class="ecg" viewBox="0 0 360 100" aria-hidden="true">
-          <path
-            class="ecg-base"
-            d="M0 50 H78 L93 50 L105 31 L119 73 L133 12 L147 50 H360"
-          />
-          <path
-            class="ecg-pulse"
-            d="M0 50 H78 L93 50 L105 31 L119 73 L133 12 L147 50 H360"
-          />
-        </svg>
-        <strong>祝你保持一颗炽热的心</strong><small>下一站，去许一个愿望</small>
-      </div>
-
-      <div
-        v-if="fireworksActive"
-        class="fireworks-overlay"
-        role="status"
-        aria-live="polite"
-        @touchstart.stop
-        @touchend.stop
-      >
         <canvas
-          ref="fireworksCanvas"
-          class="fireworks-canvas"
+          ref="starCanvas"
+          class="star-canvas"
           aria-hidden="true"
         ></canvas>
-        <div class="fireworks-copy">
-          <span>✦ &nbsp; WISHES IN THE SKY &nbsp; ✦</span
-          ><strong>把愿望交给夜空</strong>
-        </div>
-      </div>
+        <div class="star-fallback" aria-hidden="true"></div>
+        <div class="orbit orbit-one" aria-hidden="true"></div>
+        <div class="orbit orbit-two" aria-hidden="true"></div>
 
-      <Transition name="warp-exit" @after-leave="warpLeaving = false">
+        <header v-if="opened" class="topbar">
+          <button
+            class="icon-button moon-button"
+            type="button"
+            aria-label="小月亮，轻点看看"
+            @click="tapMoon"
+          >
+            ☾
+          </button>
+          <small class="moon-whisper"
+            >轻点五下 · 月光里，也许藏着一点秘密</small
+          >
+          <div class="topbar-center">
+            <span class="topbar-label">A NIGHT FOR YOU <span>✦</span></span>
+          </div>
+          <a class="wish-wall-nav-link wish-wall-entry" :href="wishWallUrl"
+            >祝福墙</a
+          >
+          <button
+            class="icon-button sound-button"
+            type="button"
+            :aria-label="soundOn ? '关闭音乐' : '开启音乐'"
+            :aria-pressed="soundOn"
+            @click="toggleMusic"
+          >
+            ♫<i v-if="!soundOn" class="sound-slash" aria-hidden="true"></i>
+          </button>
+        </header>
+
+        <section v-if="stage === 'cover'" class="cover-page">
+          <div class="cover-stars" aria-hidden="true">✦ <span>✧</span> ✦</div>
+          <div class="cover-content">
+            <div class="cover-kicker">
+              <span class="line"></span> {{ birthdayDate }} · 写给{{
+                birthdayName
+              }}的生日信
+              <span class="line"></span>
+            </div>
+            <h1>今晚，<br /><em>有一束光</em>为你亮起</h1>
+            <p class="cover-subtitle">
+              {{ birthdayName }}，把这份小小的惊喜送给你
+            </p>
+            <button
+              class="envelope-wrap"
+              type="button"
+              :aria-label="`点击打开送给${birthdayName}的生日祝福`"
+              @click="openEnvelope"
+            >
+              <span class="envelope-glow"></span>
+              <span class="envelope-letter"
+                ><span>TO {{ birthdayName }}</span
+                ><b>♡</b></span
+              >
+              <span class="envelope"
+                ><span class="envelope-back"></span
+                ><span class="envelope-flap"></span
+                ><span class="envelope-front"></span
+                ><span class="wax-seal">✦</span></span
+              >
+            </button>
+            <button class="open-prompt" type="button" @click="openEnvelope">
+              点击打开 <span>↗</span>
+            </button>
+          </div>
+          <div class="cover-bottom">
+            <a class="radio-nav-entry" :href="radioUrl"
+              >生日电台 <span aria-hidden="true">✦</span></a
+            >
+            <a class="wish-wall-entry" :href="wishWallUrl"
+              >写一份祝福 <span>↗</span></a
+            >
+          </div>
+        </section>
+
+        <template v-else-if="!['countdown', 'intro'].includes(stage)">
+          <section v-if="stage === 'main'" class="scene-page memory-page">
+            <MemoryFilm
+              :paused="warpActive || warpLeaving || photoOpen"
+              @departing="memoryTransitionActive = $event"
+              @complete="goStage('letter')"
+            />
+          </section>
+
+          <section v-if="stage === 'letter'" class="scene-page letter-page">
+            <GiftLetter
+              :name="birthdayName"
+              :date="birthdayDate"
+              @ready="letterReady = true"
+              @sound="playUiSound"
+              @voice="onLetterAudio"
+              @next="goStage('puzzle')"
+            />
+          </section>
+
+          <section v-if="stage === 'puzzle'" class="scene-page puzzle-page">
+            <div class="stage-content puzzle-content">
+              <span class="section-kicker">A LITTLE PIECE OF LOVE</span>
+              <h2>把惊喜<span>拼完整</span></h2>
+              <p class="puzzle-intro">
+                轻点两块碎片交换位置，<br />拼好后有彩蛋！
+              </p>
+              <div class="puzzle-reference">
+                <img
+                  :src="assetUrl('/pic2.webp')"
+                  loading="lazy"
+                  alt="拼图完成参考图"
+                /><span>参考图</span>
+              </div>
+              <div
+                class="puzzle-grid"
+                role="group"
+                aria-label="九块生日照片拼图"
+              >
+                <button
+                  v-for="(piece, position) in puzzleTiles"
+                  :key="position"
+                  class="puzzle-tile"
+                  :class="{
+                    selected: selectedTile === position,
+                    placed: piece === position,
+                  }"
+                  :style="{
+                    backgroundPosition: `${(piece % 3) * 50}% ${Math.floor(piece / 3) * 50}%`,
+                    backgroundImage: `url('${assetUrl('/pic2.webp')}')`,
+                  }"
+                  type="button"
+                  :aria-label="`第 ${position + 1} 格，拼图碎片`"
+                  :aria-pressed="selectedTile === position"
+                  @click="tapPuzzle(position)"
+                ></button>
+              </div>
+              <div class="puzzle-bottom">
+                <span
+                  >已归位 <b>{{ placedCount }}</b> / 9</span
+                ><button type="button" @click="resetPuzzle">重新打乱 ↻</button>
+              </div>
+              <p class="puzzle-hint">选中一块，再点另一块交换</p>
+              <button
+                class="puzzle-next"
+                type="button"
+                @click="goStage('awards')"
+              >
+                下一步 · 去领奖 <span>✦</span>
+              </button>
+            </div>
+          </section>
+
+          <BirthdayAwards
+            v-if="stage === 'awards'"
+            :name="birthdayName"
+            :completed="awardsComplete"
+            :paused="photoOpen || secretLetterOpen"
+            :sound-on="soundOn"
+            :prepare-sound="prepareAwardSound"
+            @ready="awardsComplete = true"
+            @sound="playUiSound"
+            @stop-sound="birthdayMusic.stopAwardEffects()"
+            @back="goStage('puzzle')"
+            @next="goStage('cake')"
+          />
+
+          <section v-if="stage === 'cake'" class="scene-page cake-page">
+            <div class="stage-content cake-content">
+              <span class="section-kicker">MAKE A WISH</span>
+              <h2>许个愿吧，<br /><em>今天你是主角。</em></h2>
+              <p class="cake-intro">
+                闭上眼睛想一想，<br />然后轻轻吹灭这支蜡烛。
+              </p>
+              <div
+                class="cake-art"
+                role="img"
+                :aria-label="
+                  candleOut
+                    ? '蜡烛已熄灭，白烟正在升起的生日蛋糕'
+                    : '一块点着蜡烛的生日蛋糕'
+                "
+              >
+                <div class="cake-spark s1">✧</div>
+                <div class="cake-spark s2">✦</div>
+                <div class="cake-spark s3">✧</div>
+                <div class="flame" :class="{ extinguished: candleOut }">
+                  <span></span>
+                </div>
+                <div
+                  v-if="smokeVisible"
+                  class="candle-smoke"
+                  aria-hidden="true"
+                >
+                  <i v-for="n in 6" :key="n" :style="{ '--i': n }"></i>
+                </div>
+                <div class="wick"></div>
+                <div class="candle"><i></i><i></i><i></i></div>
+                <div class="cake-icing">
+                  <i></i><i></i><i></i><i></i><i></i>
+                </div>
+                <div class="cake-top"></div>
+                <div class="cake-layer">
+                  <span class="cake-dots">✦ &nbsp; ✦ &nbsp; ✦</span>
+                </div>
+                <div class="cake-base"></div>
+                <div class="cake-plate"></div>
+              </div>
+              <div class="wish-actions">
+                <button
+                  class="mic-button"
+                  :class="{ listening: micState === 'listening' }"
+                  type="button"
+                  :disabled="candleOut"
+                  @click="startMicrophone"
+                >
+                  <span class="mic-icon" aria-hidden="true">◉</span
+                  >{{
+                    micState === "listening"
+                      ? "正在听你吹气…"
+                      : "启用麦克风吹蜡烛"
+                  }}
+                </button>
+                <p
+                  v-if="micState === 'denied' || micState === 'unavailable'"
+                  class="mic-note"
+                >
+                  麦克风不可用，长按蜡烛也能许愿。
+                </p>
+                <div class="or-line"><span>或者</span></div>
+                <button
+                  class="hold-button"
+                  type="button"
+                  :disabled="candleOut"
+                  @pointerdown="startHold"
+                  @pointerup="stopHold"
+                  @pointercancel="stopHold"
+                  @pointerleave="stopHold"
+                  @contextmenu.prevent
+                >
+                  <span
+                    class="hold-fill"
+                    :style="{ width: holdProgress + '%' }"
+                  ></span
+                  ><span class="hold-label">{{
+                    candleOut
+                      ? "愿望已藏进这一缕白烟里"
+                      : "长按这里 2 秒吹灭蜡烛"
+                  }}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <Transition name="finale-scene">
+            <StarCollection
+              v-if="stage === 'stars' && !fireworksActive"
+              key="stars"
+              @sound="playUiSound"
+              @complete="stage = 'ending'"
+            />
+
+            <section
+              v-else-if="stage === 'ending'"
+              key="ending"
+              class="scene-page ending-page"
+            >
+              <div class="birthday-rain" aria-hidden="true">
+                <span v-for="n in 15" :key="n" :style="{ '--i': n }">{{
+                  n % 2 ? "🎂" : "⭐️"
+                }}</span>
+              </div>
+              <div class="stage-content ending-content">
+                <div class="ending-icon">✦</div>
+                <span class="section-kicker">YOUR WISH IS ON ITS WAY</span>
+                <h2>生日快乐🎂<br /><em>祝你永远18岁</em></h2>
+                <p>
+                  新的一岁，平安、热烈、自由。<br />所有美好，都会如约而至。
+                </p>
+                <div class="ending-line"></div>
+                <span class="ending-love">生日快乐，{{ birthdayName }}</span>
+                <SecretNote @secret="openSecretLetter" />
+                <div class="ending-actions">
+                  <button
+                    ref="ticketEntry"
+                    class="ticket-entry"
+                    type="button"
+                    @click="openBirthdayTicket"
+                  >
+                    制作生日纪念票 <span>↗</span>
+                  </button>
+                  <button
+                    class="restart-button"
+                    type="button"
+                    @click="restartExperience"
+                  >
+                    从头再看一遍 <span>↺</span>
+                  </button>
+                </div>
+              </div>
+              <footer>
+                <a class="radio-ending-link" :href="radioUrl"
+                  >还有一段信号，留给你 <span aria-hidden="true">✦</span></a
+                >
+                <span>Made with ❤️ by Lay</span>
+              </footer>
+            </section>
+          </Transition>
+
+          <BirthdayTicket
+            v-if="stage === 'ticket'"
+            :name="birthdayName"
+            :date="birthdayDate"
+            :photo="assetUrl('/time1.webp')"
+            :initial-wish="latestWish"
+            @wish="latestWish = $event"
+            @back="returnFromTicket"
+          />
+
+          <nav
+            v-if="!['ending', 'stars', 'ticket'].includes(stage)"
+            class="step-nav"
+            aria-label="页面进度"
+          >
+            <span
+              v-for="(item, i) in stageOrder"
+              :key="item"
+              :class="{ active: currentStep === i }"
+            ></span>
+          </nav>
+        </template>
+
+        <Transition name="courier-scene" @after-leave="restoreSecretFocus">
+          <BirdLetter
+            v-if="secretLetterOpen"
+            @close="secretLetterOpen = false"
+          />
+        </Transition>
+
         <div
-          v-if="warpActive"
-          class="warp-overlay"
+          v-if="heartOpen"
+          class="heart-overlay"
+          role="status"
+          aria-live="polite"
+          @touchstart.stop
+          @touchend.stop
+        >
+          <span class="heart-kicker">YOU FOUND IT</span>
+          <div class="beating-heart" aria-hidden="true">♥</div>
+          <svg class="ecg" viewBox="0 0 360 100" aria-hidden="true">
+            <path
+              class="ecg-base"
+              d="M0 50 H78 L93 50 L105 31 L119 73 L133 12 L147 50 H360"
+            />
+            <path
+              class="ecg-pulse"
+              d="M0 50 H78 L93 50 L105 31 L119 73 L133 12 L147 50 H360"
+            />
+          </svg>
+          <strong>祝你保持一颗炽热的心</strong
+          ><small>下一站，有一份荣誉要颁给你</small>
+        </div>
+
+        <div
+          v-if="fireworksActive"
+          class="fireworks-overlay"
           role="status"
           aria-live="polite"
           @touchstart.stop
           @touchend.stop
         >
           <canvas
-            ref="warpCanvas"
-            class="warp-canvas"
+            ref="fireworksCanvas"
+            class="fireworks-canvas"
             aria-hidden="true"
           ></canvas>
-          <div class="warp-vignette" aria-hidden="true"></div>
-          <div class="warp-content">
-            <img
-              class="warp-character"
-              :src="warpCharacterUrl"
-              alt="小新陪你穿越生日星空"
-              decoding="async"
-            />
-            <div class="warp-copy">
-              <span>✦ &nbsp; A LITTLE UNIVERSE &nbsp; ✦</span
-              ><strong>正在穿越<br />{{ birthdayName }}的生日宇宙</strong
-              ><small>愿望已经出发</small>
+          <div class="fireworks-copy">
+            <span>✦ &nbsp; WISHES IN THE SKY &nbsp; ✦</span
+            ><strong>把愿望交给夜空</strong>
+          </div>
+        </div>
+
+        <Transition name="warp-exit" @after-leave="warpLeaving = false">
+          <div
+            v-if="warpActive"
+            class="warp-overlay"
+            role="status"
+            aria-live="polite"
+            @touchstart.stop
+            @touchend.stop
+          >
+            <canvas
+              ref="warpCanvas"
+              class="warp-canvas"
+              aria-hidden="true"
+            ></canvas>
+            <div class="warp-vignette" aria-hidden="true"></div>
+            <div class="warp-content">
+              <img
+                class="warp-character"
+                :src="warpCharacterUrl"
+                alt="小新陪你穿越生日星空"
+                decoding="async"
+              />
+              <div class="warp-copy">
+                <span>✦ &nbsp; A LITTLE UNIVERSE &nbsp; ✦</span
+                ><strong>正在穿越<br />{{ birthdayName }}的生日宇宙</strong
+                ><small>愿望已经出发</small>
+              </div>
+            </div>
+            <div class="warp-progress" aria-hidden="true"><i></i></div>
+          </div>
+        </Transition>
+
+        <div
+          v-if="photoOpen"
+          class="photo-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="隐藏照片相册"
+          @click.self="photoOpen = false"
+          @touchstart.stop="onPhotoTouchStart"
+          @touchend.stop="onPhotoTouchEnd"
+        >
+          <button
+            class="modal-close"
+            type="button"
+            aria-label="关闭照片"
+            @click="photoOpen = false"
+          >
+            ×
+          </button>
+          <div class="album-heading">
+            <span>MOONLIGHT MEMORIES</span><b>✦</b>
+          </div>
+          <div class="photo-stage">
+            <div class="polaroid" @click="flipPhoto(1)">
+              <img
+                :src="photos[photoIndex].src"
+                :alt="photos[photoIndex].alt"
+                loading="lazy"
+              />
+              <div class="polaroid-caption">
+                {{ photos[photoIndex].caption }}
+              </div>
             </div>
           </div>
-          <div class="warp-progress" aria-hidden="true"><i></i></div>
-        </div>
-      </Transition>
-
-      <div
-        v-if="photoOpen"
-        class="photo-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="隐藏照片相册"
-        @click.self="photoOpen = false"
-        @touchstart.stop="onPhotoTouchStart"
-        @touchend.stop="onPhotoTouchEnd"
-      >
-        <button
-          class="modal-close"
-          type="button"
-          aria-label="关闭照片"
-          @click="photoOpen = false"
-        >
-          ×
-        </button>
-        <div class="album-heading"><span>MOONLIGHT MEMORIES</span><b>✦</b></div>
-        <div class="photo-stage">
-          <div class="polaroid" @click="flipPhoto(1)">
-            <img
-              :src="photos[photoIndex].src"
-              :alt="photos[photoIndex].alt"
-              loading="lazy"
-            />
-            <div class="polaroid-caption">{{ photos[photoIndex].caption }}</div>
+          <div class="album-controls">
+            <button
+              type="button"
+              aria-label="上一张照片"
+              @click="flipPhoto(-1)"
+            >
+              ‹
+            </button>
+            <div class="album-count">
+              第 <span>{{ photoIndex + 1 }}</span> 张 · 共
+              {{ photos.length }} 张
+            </div>
+            <button type="button" aria-label="下一张照片" @click="flipPhoto(1)">
+              ›
+            </button>
           </div>
-        </div>
-        <div class="album-controls">
-          <button type="button" aria-label="上一张照片" @click="flipPhoto(-1)">
-            ‹
-          </button>
-          <div class="album-count">
-            第 <span>{{ photoIndex + 1 }}</span> 张 · 共 {{ photos.length }} 张
+          <div class="album-dots">
+            <span
+              v-for="(_, i) in photos"
+              :key="i"
+              :class="{ active: i === photoIndex }"
+            ></span>
           </div>
-          <button type="button" aria-label="下一张照片" @click="flipPhoto(1)">
-            ›
-          </button>
+          <p class="modal-hint">左右滑动 · 或点照片翻到下一张</p>
         </div>
-        <div class="album-dots">
-          <span
-            v-for="(_, i) in photos"
-            :key="i"
-            :class="{ active: i === photoIndex }"
-          ></span>
-        </div>
-        <p class="modal-hint">左右滑动 · 或点照片翻到下一张</p>
-      </div>
-    </template>
-  </main>
+      </template>
+    </main>
   </template>
 </template>

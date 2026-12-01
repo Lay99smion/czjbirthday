@@ -46,7 +46,7 @@ function unlock(event) {
 
       <section class="radio-machine" aria-labelledby="radio-machine-title">
         <div class="radio-machine-top">
-          <h2 id="radio-machine-title">小弟的生日电台</h2>
+          <h2 id="radio-machine-title">生日电台</h2>
           <span class="radio-on-air"
             ><i aria-hidden="true"></i> 正在为你播送</span
           >

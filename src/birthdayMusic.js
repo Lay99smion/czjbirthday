@@ -16,6 +16,7 @@ export function createBirthdayMusic() {
   let noteIndex = 0;
   let nextNoteAt = 0;
   const sources = new Set();
+  const awardSources = new Set();
 
   function playNote(midi, when, duration) {
     const frequency = 440 * 2 ** ((midi - 69) / 12);
@@ -83,7 +84,7 @@ export function createBirthdayMusic() {
     tick();
   }
 
-  function pause() {
+  function stopPlayback() {
     playRequest++;
     running = false;
     cancelAnimationFrame(frame);
@@ -92,6 +93,11 @@ export function createBirthdayMusic() {
       try { source.stop(); } catch { /* Already ended. */ }
     }
     sources.clear();
+    awardSources.clear();
+  }
+
+  function pause() {
+    stopPlayback();
     if (context?.state === "running") context.suspend();
   }
 
@@ -105,6 +111,7 @@ export function createBirthdayMusic() {
     sources.add(source);
     source.onended = () => {
       sources.delete(source);
+      awardSources.delete(source);
       source.disconnect();
       for (const node of nodes) node.disconnect();
     };
@@ -157,6 +164,46 @@ export function createBirthdayMusic() {
     }
   }
 
+  function stopAwardEffects() {
+    for (const source of awardSources) {
+      try { source.stop(); } catch { /* A scheduled cue can already have ended. */ }
+      sources.delete(source);
+    }
+    awardSources.clear();
+  }
+
+  function playAwardHorn(midi, when, duration, peak) {
+    const horn = context.createOscillator();
+    horn.type = "sawtooth";
+    horn.frequency.setValueAtTime(440 * 2 ** ((midi - 69) / 12), when);
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = .6;
+    filter.frequency.setValueAtTime(900, when);
+    filter.frequency.exponentialRampToValueAtTime(2600, when + .045);
+    filter.frequency.exponentialRampToValueAtTime(1100, when + duration + .15);
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(peak, when + .025);
+    envelope.gain.exponentialRampToValueAtTime(peak * .8, when + duration);
+    envelope.gain.exponentialRampToValueAtTime(.0001, when + duration + .18);
+    horn.connect(filter);
+    filter.connect(envelope);
+    envelope.connect(master);
+    trackEffect(horn, filter, envelope);
+    awardSources.add(horn);
+    horn.start(when);
+    horn.stop(when + duration + .2);
+  }
+
+  function playAwardFanfare(when, index) {
+    const chord = [[60, 64, 67], [62, 67, 71], [64, 67, 72]][index] || [60, 64, 67];
+    // Two short brass calls resolve into a held chord.
+    for (const [offset, duration, peak] of [[0, .15, .035], [.23, .15, .04], [.5, .78, .045]]) {
+      for (const midi of chord) playAwardHorn(midi, when + offset, duration, peak);
+    }
+  }
+
   function effect(kind, detail = 0) {
     if (!context || context.state !== "running" || document.hidden) return;
     const when = context.currentTime;
@@ -181,6 +228,10 @@ export function createBirthdayMusic() {
     }
     if (kind === "firework") {
       playFirework(when);
+      return;
+    }
+    if (kind === "award") {
+      playAwardFanfare(when, detail);
       return;
     }
     const notes = {
@@ -214,5 +265,5 @@ export function createBirthdayMusic() {
     context?.close();
   }
 
-  return { unlock, start, pause, reset, dispose, effect };
+  return { unlock, start, pause, stopPlayback, reset, dispose, effect, stopAwardEffects };
 }
