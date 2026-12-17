@@ -1,6 +1,6 @@
 export const birthdayCountdownConfig = {
-  // targetAt 设为 null 时才启用 15 秒演示。
-  demoSeconds: 15,
+  // targetAt 设为 null 时才启用 11 秒演示。
+  demoSeconds: 11,
   // 按设备系统时间倒数到北京时间 2027 年 1 月 10 日零点。
   targetAt: "2027-01-10T00:00:00+08:00",
   // targetAt: null,

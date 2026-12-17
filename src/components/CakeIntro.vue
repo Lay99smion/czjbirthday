@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { cakeIntroFrame } from "../cakeIntroMotion";
 import { createCakeIntroFireworks } from "../cakeIntroFireworks";
 import { createCakeIntroSoundTrack } from "../cakeIntroSound";
-import { createNightSkyLayers } from "../nightSky";
+import CakeGalaxy from "./CakeGalaxy.vue";
 
 defineProps({ name: String, date: String });
 const emit = defineEmits(["complete", "sound"]);
@@ -16,19 +16,24 @@ const celebrating = ref(false);
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const soundTrack = createCakeIntroSoundTrack((...cue) => emit("sound", ...cue), reducedMotion);
 const fallbackState = ref(cakeIntroFrame(0, 1, reducedMotion));
-const starLayers = createNightSkyLayers();
+const viewAngle = ref(0);
 let effect = null;
 let fireworks = null;
 let disposed = false;
-let finished = false;
+let continuing = false;
 let fallbackFrame = 0;
 let fallbackElapsed = 0;
 let previous = null;
 
-function complete() {
-  if (finished || disposed) return;
-  finished = true;
+function enterCover() {
+  if (continuing || disposed) return;
+  continuing = true;
   emit("complete");
+}
+
+function rotateCake(angle) {
+  viewAngle.value = angle;
+  effect?.refreshFinalPose();
 }
 
 function updateFrame(state) {
@@ -39,15 +44,14 @@ function updateFrame(state) {
 }
 
 function tickFallback(now) {
-  if (disposed || document.hidden || finished) return;
+  if (disposed || document.hidden || continuing) return;
   if (previous !== null) fallbackElapsed += Math.min((now - previous) / 1000, 0.08);
   previous = now;
   const state = cakeIntroFrame(fallbackElapsed, 1, reducedMotion);
   fallbackState.value = state;
   updateFrame(state);
   if (state.reveal) revealed.value = true;
-  if (state.complete) complete();
-  else fallbackFrame = requestAnimationFrame(tickFallback);
+  if (!state.complete) fallbackFrame = requestAnimationFrame(tickFallback);
 }
 
 function useFallback() {
@@ -65,7 +69,7 @@ function visibility() {
     cancelAnimationFrame(fallbackFrame);
     fallbackFrame = 0;
     previous = null;
-  } else if (fallback.value && !finished) {
+  } else if (fallback.value && !fallbackState.value.complete && !continuing) {
     previous = null;
     fallbackFrame = requestAnimationFrame(tickFallback);
   } else effect?.resume();
@@ -79,9 +83,9 @@ onMounted(async () => {
     if (disposed) return;
     effect = createCakeIntroScene(canvas.value, {
       reducedMotion,
+      getViewAngle: () => viewAngle.value,
       onReveal: () => { revealed.value = true; },
       onFrame: updateFrame,
-      onComplete: complete,
       onError: useFallback,
     });
     ready.value = true;
@@ -100,12 +104,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="cake-intro" :class="{ 'is-ready': ready, 'is-revealed': revealed, 'has-fallback': fallback }" aria-label="繁星夜空下的生日蛋糕开场，镜头缓缓拉远，冰蓝灯带逐段点亮，顶部星光亮起后背景绽放烟花" @touchstart.stop @touchend.stop>
+  <CakeGalaxy class="cake-intro" @rotate="rotateCake" :class="{ 'is-ready': ready, 'is-revealed': revealed, 'has-fallback': fallback }" aria-label="繁星夜空下的生日蛋糕开场，镜头缓缓拉远，冰蓝灯带逐段点亮，顶部星光亮起后背景绽放烟花" @touchstart.stop @touchend.stop>
     <div class="cake-intro-halo" aria-hidden="true"></div>
-    <div class="cake-intro-starfield" aria-hidden="true"><i v-for="(layer, index) in starLayers" :key="index" :style="layer"></i></div>
     <canvas ref="fireworksCanvas" class="cake-intro-fireworks" aria-hidden="true"></canvas>
     <canvas ref="canvas" class="cake-intro-canvas" aria-hidden="true"></canvas>
-    <div v-if="fallback" class="cake-intro-fallback" aria-hidden="true">
+    <div v-if="fallback" class="cake-intro-fallback" :style="{ rotate: 'y ' + Math.sin(viewAngle) * 15 + 'deg' }" aria-hidden="true">
       <div class="intro-fallback-cake">
         <div v-for="n in 5" :key="n" class="intro-fallback-tier" :style="{ '--tier': n, filter: `brightness(${0.23 + 0.77 * Math.max(0, Math.min(1, (fallbackState.lights - (n - 1) * 0.18) / 0.17))})` }">
           <span class="intro-fallback-candies"><b>✦</b><b>✧</b><b>✦</b></span>
@@ -114,39 +117,38 @@ onBeforeUnmount(() => {
         <svg class="intro-fallback-ribbon" viewBox="0 0 400 520" fill="none">
           <path d="M-12 448C430 520 441 358 202 382S-50 308 204 295S374 222 204 212S86 157 204 139S280 92 202 66" pathLength="1" />
         </svg>
-        <div class="intro-fallback-star" :style="{ opacity: fallbackState.star }">✦</div>
+        <div class="intro-fallback-star" :style="{ opacity: fallbackState.star }">★</div>
         <div class="intro-fallback-plate"></div>
       </div>
     </div>
     <header class="cake-intro-heading" :aria-hidden="!revealed">
-      <span>{{ date }} · A LIGHT FOR YOU</span>
-      <h1>{{ name }}，生日快乐。</h1>
+      <span class="birthday-script" lang="en">Happy Birthday</span>
+      <h1>{{ date }} · {{ name }}，生日快乐。</h1>
     </header>
-    <div class="cake-intro-caption" aria-hidden="true">
-      <span class="cake-intro-caption-line"></span>
-      <p>{{ !ready ? '先点亮一束微光' : revealed ? '愿这一岁，所有美好都为你亮起。' : '一束一束，把祝福点亮。' }}</p>
+    <div class="cake-intro-caption">
+      <span v-if="!revealed" class="cake-intro-caption-line" aria-hidden="true"></span>
+      <p>{{ !ready ? '先点亮一束微光' : revealed ? '愿这一岁，所有美好都为你亮起。' : '轻点泛起星光，横拖转动蛋糕。' }}</p>
+      <button v-if="revealed" type="button" class="cake-continue" @click="enterCover">前往生日信封 <span aria-hidden="true">→</span></button>
     </div>
-    <p class="cake-intro-sr" role="status">{{ celebrating ? '顶部星光已点亮，背景烟花正在绽放，随后进入生日信。' : revealed ? '蛋糕已完整展现，正在点亮顶部星光。' : '正在从蛋糕底部逐层点亮生日灯光。' }}</p>
-  </section>
+    <p class="cake-intro-sr" role="status">{{ celebrating ? '顶部星光已点亮，可以继续转动蛋糕，或点击前往生日信封。' : revealed ? '蛋糕已完整展现，正在点亮顶部星光。' : '正在从蛋糕底部逐层点亮生日灯光。' }}</p>
+  </CakeGalaxy>
 </template>
 
 <style scoped>
 .cake-intro{position:absolute;inset:0;z-index:20;overflow:hidden;background:radial-gradient(ellipse at 50% 55%,#081424 0,#030914 45%,#01040a 90%);color:#e4f3ff;isolation:isolate}
 .cake-intro-halo{position:absolute;inset:0;z-index:-1;opacity:.2;background:radial-gradient(ellipse at 50% 65%,#245c9b20,transparent 58%);transition:opacity 8s}
 .is-ready .cake-intro-halo{opacity:1}
-.cake-intro-starfield{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.cake-intro-starfield i{position:absolute;top:0;left:0;display:block;width:var(--star-size);height:var(--star-size);border-radius:50%;background:transparent;box-shadow:var(--star-shadows);opacity:.85;animation:introStarsTwinkle var(--star-duration) var(--star-delay) ease-in-out infinite alternate;will-change:opacity}
 .cake-intro-fireworks{position:absolute;inset:0;z-index:0;width:100%;height:100%;pointer-events:none}
 .cake-intro-canvas{position:relative;z-index:1;display:block;width:100%;height:100%;opacity:0;transition:opacity 1.2s}
 .is-ready .cake-intro-canvas{opacity:1}
 .has-fallback .cake-intro-canvas{opacity:0}
 .cake-intro-heading{position:absolute;z-index:2;top:max(9%,calc(env(safe-area-inset-top) + 25px));left:18px;right:18px;text-align:center;opacity:0;transform:translateY(9px);transition:opacity 1.6s,transform 1.6s;pointer-events:none}
 .is-revealed .cake-intro-heading{opacity:1;transform:translateY(0)}
-.cake-intro-heading>span{font:12px/1.8 Georgia,serif;color:#a8cce4;letter-spacing:.2em}
-.cake-intro-heading h1{margin:14px 0 0;color:#e6f6ff;font:500 clamp(23px,5.8vw,34px)/1.6 'Noto Serif SC','Songti SC',serif;letter-spacing:.09em;text-shadow:0 0 24px #81cfff38}
-.cake-intro-caption{position:absolute;z-index:2;bottom:max(9%,calc(env(safe-area-inset-bottom) + 28px));left:24px;right:24px;display:flex;flex-direction:column;align-items:center;gap:17px;pointer-events:none;text-align:center}
+.birthday-script{display:block;font:400 clamp(39px,10vw,68px)/1.15 'Snell Roundhand','Apple Chancery','Brush Script MT','URW Chancery L',Georgia,serif;font-style:italic;letter-spacing:-.04em;color:#fff1cf;text-shadow:0 0 6px #ffe5ac75,0 0 22px #e9ba6c66}
+.cake-intro-heading h1{margin:10px 0 0;color:#cbd9e7;font:500 clamp(13px,3.6vw,20px)/1.6 'Noto Serif SC','Songti SC',serif;letter-spacing:.12em;text-shadow:0 1px 8px #030716}
+.cake-intro-caption{position:absolute;z-index:2;bottom:max(4.5%,calc(env(safe-area-inset-bottom) + 14px));left:24px;right:24px;display:flex;flex-direction:column;align-items:center;gap:17px;pointer-events:none;text-align:center}
 .cake-intro-caption-line{width:1px;height:32px;background:linear-gradient(transparent,#90c9ea70)}
-.cake-intro-caption p{margin:0;color:#a8c9e1;font-size:14px;line-height:1.9;letter-spacing:.13em}
+.cake-intro-caption p{margin:0;color:#c2d7e8;text-shadow:0 1px 6px #000,0 1px 12px #000;font-size:13px;line-height:1.9;letter-spacing:.13em}
 .cake-intro-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cake-intro-fallback{position:absolute;inset:0;z-index:1;display:grid;place-items:center;perspective:900px}
 .intro-fallback-cake{position:relative;width:min(80vw,410px);aspect-ratio:400/520;animation:fallbackPullback 12.2s cubic-bezier(.3,.08,.3,1) both}
@@ -166,12 +168,9 @@ onBeforeUnmount(() => {
 .intro-fallback-plate{position:absolute;left:0;right:0;bottom:5%;height:5%;z-index:-1;border-radius:50%;background:linear-gradient(#a0c8df,#223e61);box-shadow:0 20px 45px #63b6fa33}
 @keyframes fallbackPullback{0%{transform:translateY(-20%) scale(3.4);transform-origin:50% 93%}100%{transform:translateY(2%) scale(1);transform-origin:50% 93%}}
 @keyframes fallbackRibbon{to{stroke-dashoffset:0}}
-@keyframes introStarsTwinkle{0%{opacity:.48}55%{opacity:.85}100%{opacity:1}}
 @media(min-aspect-ratio:1/1){.cake-intro-heading{top:14%;left:6%;right:auto;width:28%;text-align:left}.cake-intro-caption{bottom:6%}}
-@media(max-height:600px){.cake-intro-heading{top:6%}.cake-intro-heading h1{font-size:23px;margin-top:5px}.cake-intro-caption{bottom:5%;gap:8px}.cake-intro-caption-line{height:20px}.intro-fallback-cake{width:min(60vh,45vw)}}
+@media(max-height:600px){.cake-intro-heading{top:6%}.cake-intro-heading h1{font-size:14px;margin-top:5px}.cake-intro-caption{bottom:5%;gap:8px}.cake-intro-caption-line{height:20px}.intro-fallback-cake{width:min(60vh,45vw)}}
 @media(max-height:600px) and (min-aspect-ratio:1/1){.cake-intro-heading{top:14%}.cake-intro-caption{bottom:3%}}
 :global(.page-hidden) .cake-intro-fallback *{animation-play-state:paused!important}
-:global(.page-hidden) .cake-intro-starfield i{animation-play-state:paused!important}
 @media(prefers-reduced-motion:reduce){.cake-intro-canvas,.cake-intro-heading,.cake-intro-halo{transition:none}.intro-fallback-cake{animation:none;transform:translateY(2%)}.intro-fallback-tier{animation:none;filter:brightness(1)}.intro-fallback-ribbon path{animation:none;stroke-dashoffset:0}.intro-fallback-star{animation:none;opacity:1}}
-@media(prefers-reduced-motion:reduce){.cake-intro-starfield i{animation:none;opacity:.85}}
 </style>

@@ -12,7 +12,7 @@ export function cakeIntroFrame(seconds, aspect = 1, reducedMotion = false) {
   const pullback = reducedMotion ? 1 : smooth((seconds - 0.35) / 11.8);
   const lights = reducedMotion ? 1 : smooth((seconds - 1.2) / 10.8);
   const star = reducedMotion ? 1 : smooth((seconds - 11.2) / 1.7);
-  const finalDistance = Math.max(14.8, 6.3 / (2 * Math.tan(Math.PI * 21 / 180) * Math.max(aspect, 0.25) * 0.88));
+  const finalDistance = Math.max(13.8, 5.9 / (2 * Math.tan(Math.PI * 21 / 180) * Math.max(aspect, 0.25) * 0.95));
   return {
     pullback,
     lights,

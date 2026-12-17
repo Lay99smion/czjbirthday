@@ -1,4 +1,4 @@
-const BURSTS = [
+export const CAKE_BURSTS = [
   { at: 0.18, x: 0.2, y: 0.25, size: 0.23, colors: ["#d8f5ff", "#89caff", "#effcff"] },
   { at: 0.5, x: 0.81, y: 0.3, size: 0.22, colors: ["#e0d5ff", "#aaaaff", "#eaf6ff"] },
   { at: 0.86, x: 0.4, y: 0.16, size: 0.17, colors: ["#f7dda9", "#c0e2ff", "#fff4d9"] },
@@ -22,7 +22,7 @@ export function createCakeIntroFireworks(canvas) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  const bursts = BURSTS.map((burst) => ({
+  const bursts = CAKE_BURSTS.map((burst) => ({
     ...burst,
     sparks: Array.from({ length: burst.size >= 0.24 ? 82 : 64 }, (_, i) => ({
       angle: i / (burst.size >= 0.24 ? 82 : 64) * Math.PI * 2 + random() * 0.055,

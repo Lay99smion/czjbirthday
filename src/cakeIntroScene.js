@@ -23,11 +23,11 @@ function glowTexture(star = false) {
   ctx.fillRect(0, 0, 256, 256);
   if (star) {
     ctx.translate(128, 128);
-    ctx.fillStyle = "#f6ffff";
+    ctx.fillStyle = "#fff7dc";
     ctx.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const angle = i * Math.PI / 8;
-      const radius = i % 2 ? 7 : i % 4 ? 65 : 116;
+    for (let i = 0; i < 10; i++) {
+      const angle = -Math.PI / 2 + i * Math.PI / 5;
+      const radius = i % 2 ? 43 : 100;
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle) * radius;
       if (i === 0) ctx.moveTo(x, y);
@@ -93,22 +93,28 @@ function sparkles(positions, heights, size, ratio) {
       uniform float uTime;
       uniform float uSize;
       varying float vLight;
+      varying float vTone;
       void main() {
         vec4 view = modelViewMatrix * vec4(position, 1.0);
-        vLight = smoothstep(aHeight - .025, aHeight + .025, uProgress);
-        vLight *= .76 + .24 * sin(uTime * 1.3 + position.x * 13.0 + position.y * 8.0);
-        gl_PointSize = clamp(uSize / max(1.0, -view.z), 1.0, 24.0);
+        float seed = fract(sin(dot(position, vec3(23.4, 71.2, 9.8))) * 1963.27);
+        vTone = seed;
+        float wave = .5 + .5 * sin(32.0 * aHeight - uTime * 2.6);
+        vLight = smoothstep(aHeight - .025, aHeight + .025, uProgress)
+          * (.54 + .32 * wave + .14 * sin(uTime * 1.9 + seed * 38.0));
+        gl_PointSize = clamp(uSize * (.45 + 2.8 * pow(seed, 7.0)) / max(1.0, -view.z), 1.2, 32.0);
         gl_Position = projectionMatrix * view;
       }
     `,
     fragmentShader: `
       varying float vLight;
+      varying float vTone;
       void main() {
         float d = length(gl_PointCoord - .5) * 2.0;
         if (d > 1.0 || vLight < .001) discard;
-        float glow = pow(1.0 - d, 2.2);
-        vec3 color = mix(vec3(.32,.64,1.0),vec3(.9,.99,1.0),pow(1.0-d,3.0));
-        gl_FragColor = vec4(color, glow * vLight);
+        float glow = (.42 * exp(-3.5*d*d) + .58 * exp(-28.0*d*d)) * (1.0 - smoothstep(.7,1.0,d));
+        vec3 hue = vTone > .78 ? vec3(1.,.76,.42)
+          : mix(vec3(.42,.76,1.), vec3(.83,.68,1.), vTone);
+        gl_FragColor = vec4(mix(hue, vec3(1.,.98,.93), exp(-19.*d*d)), glow * vLight);
       }
     `,
     transparent: true,
@@ -119,7 +125,7 @@ function sparkles(positions, heights, size, ratio) {
 }
 
 export function createCakeIntroScene(canvas, options = {}) {
-  const { reducedMotion = false, onReveal = () => {}, onFrame = () => {}, onComplete = () => {}, onError = () => {} } = options;
+  const { reducedMotion = false, getViewAngle = () => 0, onReveal = () => {}, onFrame = () => {}, onError = () => {} } = options;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.6);
   renderer.setPixelRatio(pixelRatio);
@@ -292,7 +298,7 @@ export function createCakeIntroScene(canvas, options = {}) {
   });
   const curve = new THREE.CatmullRomCurve3(ribbonPoints);
   const ribbonMeshes = [];
-  for (const [radius, color, opacity] of [[0.015, 0xe7fcff, 0.95], [0.048, 0x83d2ff, 0.14], [0.105, 0x3c98ff, 0.035]]) {
+  for (const [radius, color, opacity] of [[0.015, 0xe7fcff, 0.52], [0.048, 0x83d2ff, 0.14], [0.105, 0x3c98ff, 0.035]]) {
     const geometry = new THREE.TubeGeometry(curve, 960, radius, 6, false);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
     mesh.geometry.setDrawRange(0, 0);
@@ -301,16 +307,31 @@ export function createCakeIntroScene(canvas, options = {}) {
   }
   const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 480, 0.009, 4, false), new THREE.MeshBasicMaterial({ color: 0x5c98bc, transparent: true, opacity: 0.08 }));
   cake.add(wire);
-  const beadPositions = [];
-  const beadHeights = [];
-  for (let i = 0; i < 175; i++) {
-    const p = cakeRibbonPoint(i / 174);
-    beadPositions.push(p.x, p.y, p.z);
-    beadHeights.push(i / 174);
+  // A luminous dust ribbon shares the icing spiral's curve. Its diffuse
+  // edges and the low whirl around the plate connect the cake to the sky.
+  const dustPositions = [];
+  const dustHeights = [];
+  for (let i = 0; i < 6800; i++) {
+    const t = random();
+    const point = cakeRibbonPoint(t);
+    const spread = (.07 + .17 * (1 - t)) * (i % 7 === 0 ? 2.5 : 1);
+    dustPositions.push(
+      point.x + (random() + random() - 1) * spread,
+      point.y + (random() + random() - 1) * spread,
+      point.z + (random() + random() - 1) * spread,
+    );
+    dustHeights.push(t);
   }
-  const beads = sparkles(beadPositions, beadHeights, 145, pixelRatio);
-  const sugar = sparkles(glints, glintHeights, 42, pixelRatio);
-  cake.add(beads, sugar);
+  for (let i = 0; i < 4800; i++) {
+    const t = random();
+    const r = 2.35 + t * 4.5;
+    const theta = i % 4 * Math.PI / 2 + t * 4.6 + (random() + random() - 1) * (1.3 + t);
+    dustPositions.push(Math.cos(theta) * r, .12 + (random() - .5) * (.09 + t * .42), Math.sin(theta) * r);
+    dustHeights.push(.01 + t * .16);
+  }
+  const ribbonDust = sparkles(dustPositions, dustHeights, 42, pixelRatio);
+  const sugar = sparkles(glints, glintHeights, 55, pixelRatio);
+  cake.add(ribbonDust, sugar);
 
   const softTexture = glowTexture();
   const starTexture = glowTexture(true);
@@ -320,8 +341,8 @@ export function createCakeIntroScene(canvas, options = {}) {
   topper.position.y = 6.04;
   cake.add(topper);
   const starLayers = [];
-  for (const [texture, width, height, opacity] of [[softTexture, 2.6, 2.6, 0.65], [starTexture, 1.05, 1.05, 1], [softTexture, 6.8, 0.09, 0.4]]) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: 0xd5edff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  for (const [texture, width, height, opacity] of [[softTexture, 3.15, 3.15, 0.82], [starTexture, 1.08, 1.08, 1], [softTexture, 4.6, 0.09, 0.45]]) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: texture === starTexture ? 0xffe3ad : 0xb3ceff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     sprite.scale.set(width, height, 1);
     starLayers.push({ sprite, opacity });
     topper.add(sprite);
@@ -364,12 +385,12 @@ export function createCakeIntroScene(canvas, options = {}) {
     const state = cakeIntroFrame(elapsed, camera.aspect, reducedMotion);
     camera.position.set(state.cameraX, state.cameraY, state.cameraZ);
     camera.lookAt(0, state.targetY, 0);
-    cake.rotation.y = -0.1 + state.pullback * 0.16;
+    cake.rotation.y = getViewAngle() - 0.1 + state.pullback * 0.16;
     for (const mesh of ribbonMeshes) {
       const count = mesh.geometry.index.count;
       mesh.geometry.setDrawRange(0, Math.floor(count * state.lights / 36) * 36);
     }
-    for (const points of [beads, sugar]) {
+    for (const points of [ribbonDust, sugar]) {
       points.material.uniforms.uProgress.value = state.lights;
       points.material.uniforms.uTime.value = reducedMotion ? 0 : elapsed;
     }
@@ -383,23 +404,24 @@ export function createCakeIntroScene(canvas, options = {}) {
     for (const { sprite, opacity } of starLayers) sprite.material.opacity = state.star * opacity;
     starLight.intensity = state.star * 5;
     renderer.render(scene, camera);
-    onFrame(state);
+    if (!complete) onFrame(state);
     if (state.reveal && !revealed) {
       revealed = true;
       onReveal();
     }
-    if (state.complete && !complete) {
-      complete = true;
-      onComplete();
-    }
+    complete = state.complete;
   }
 
   function tick(now) {
-    if (destroyed || stopped || document.hidden || complete) return;
+    if (destroyed || stopped || document.hidden) return;
+    if (complete && previous !== null && now - previous < 40) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     if (previous !== null) elapsed += Math.min((now - previous) / 1000, 0.08);
     previous = now;
     render();
-    if (!complete) frame = requestAnimationFrame(tick);
+    if (!complete || !reducedMotion) frame = requestAnimationFrame(tick);
   }
   function pause() {
     stopped = true;
@@ -408,7 +430,7 @@ export function createCakeIntroScene(canvas, options = {}) {
     frame = 0;
   }
   function resume() {
-    if (destroyed || complete || document.hidden || frame) return;
+    if (destroyed || (complete && reducedMotion) || document.hidden || frame) return;
     stopped = false;
     previous = null;
     frame = requestAnimationFrame(tick);
@@ -427,6 +449,9 @@ export function createCakeIntroScene(canvas, options = {}) {
   return {
     pause,
     resume,
+    refreshFinalPose() {
+      if (complete && reducedMotion && !destroyed && !document.hidden) render();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;

@@ -23,6 +23,7 @@ import SecretNote from "./components/SecretNote.vue";
 import BirdLetter from "./components/BirdLetter.vue";
 import BirthdayTicket from "./components/BirthdayTicket.vue";
 import BirthdayCountdown from "./components/BirthdayCountdown.vue";
+import CakeGalaxy from "./components/CakeGalaxy.vue";
 import BirthdayAwards from "./components/BirthdayAwards.vue";
 import {
   birthdayCountdownConfig,
@@ -60,6 +61,16 @@ const HOME_RETURN_LINK =
 const navigationType = performance.getEntriesByType("navigation")[0]?.type;
 const RETURNING_HOME = HOME_RETURN_LINK && navigationType !== "reload";
 const birthdayName = "陈照敬";
+const wishCakeAngle = ref(0);
+function cakeDecoration(angle, radius, depth) {
+  const theta = angle + wishCakeAngle.value;
+  const front = Math.cos(theta);
+  return {
+    left: (50 + Math.sin(theta) * radius) + "%",
+    opacity: Math.max(0, Math.min(1, front * 5)),
+    transform: `translate(-50%, ${front * depth}px) scaleX(${Math.max(0.15, front)})`,
+  };
+}
 const birthdayDate = "1月10日";
 const wishWallUrl = `${assetUrl("")}?page=wishes`;
 const radioUrl = `${assetUrl("")}?page=radio`;
@@ -187,7 +198,8 @@ let holdFrame = 0,
 let micContext, micStream, micSource, analyser;
 let tiltX = 0,
   tiltY = 0;
-let touchY = 0,
+let touchX = 0,
+  touchY = 0,
   holdStarted = 0,
   blowFrames = 0;
 let photoTouchX = 0;
@@ -677,6 +689,7 @@ function tapPuzzle(position) {
 }
 
 function onTouchStart(event) {
+  touchX = event.changedTouches[0]?.clientX || 0;
   touchY = event.changedTouches[0]?.clientY || 0;
 }
 function onTouchEnd(event) {
@@ -691,6 +704,7 @@ function onTouchEnd(event) {
   )
     return;
   const dy = (event.changedTouches[0]?.clientY || 0) - touchY;
+  if (stage.value === "cake" && Math.abs(event.changedTouches[0].clientX - touchX) >= Math.abs(dy)) return;
   if (Math.abs(dy) < 65) return;
   const index = stageOrder.indexOf(stage.value);
   if (dy < 0 && index < stageOrder.length - 1) goStage(stageOrder[index + 1]);
@@ -922,7 +936,8 @@ async function startFinaleFireworks() {
       fireworksEffect = null;
       fireworksActive.value = false;
     },
-    () => playUiSound("firework"),
+    (detail) => playUiSound("firework", detail),
+    (detail) => playUiSound("firework-lift", detail),
   );
   if (!document.hidden) fireworksEffect.start();
 }
@@ -1261,12 +1276,12 @@ onBeforeUnmount(() => {
             @next="goStage('cake')"
           />
 
-          <section v-if="stage === 'cake'" class="scene-page cake-page">
+          <CakeGalaxy v-if="stage === 'cake'" class="scene-page cake-page" @rotate="wishCakeAngle = $event">
             <div class="stage-content cake-content">
               <span class="section-kicker">MAKE A WISH</span>
               <h2>许个愿吧，<br /><em>今天你是主角。</em></h2>
               <p class="cake-intro">
-                闭上眼睛想一想，<br />然后轻轻吹灭这支蜡烛。
+                轻点夜空泛起星光，横拖转动蛋糕。<br />{{ candleOut ? "愿这一岁的心愿，慢慢成真。" : "许好愿，就轻轻吹灭蜡烛。" }}
               </p>
               <div
                 class="cake-art"
@@ -1293,11 +1308,11 @@ onBeforeUnmount(() => {
                 <div class="wick"></div>
                 <div class="candle"><i></i><i></i><i></i></div>
                 <div class="cake-icing">
-                  <i></i><i></i><i></i><i></i><i></i>
+                  <i v-for="n in 12" :key="n" :style="cakeDecoration(n * Math.PI / 6, 47, 5)"></i>
                 </div>
                 <div class="cake-top"></div>
                 <div class="cake-layer">
-                  <span class="cake-dots">✦ &nbsp; ✦ &nbsp; ✦</span>
+                  <span v-for="n in 14" :key="n" class="cake-sugar-star" :style="cakeDecoration(n * Math.PI / 7, 48, 7)">{{ n % 3 === 0 ? '✧' : '✦' }}</span>
                 </div>
                 <div class="cake-base"></div>
                 <div class="cake-plate"></div>
@@ -1346,7 +1361,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </div>
-          </section>
+          </CakeGalaxy>
 
           <Transition name="finale-scene">
             <StarCollection

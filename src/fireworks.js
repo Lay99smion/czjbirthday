@@ -1,7 +1,7 @@
 export const FIREWORK_DURATION_MS = 3600;
 
 // Separate finale after the cake confetti: five small bursts, under 250 sparks.
-export function createFireworks(canvas, onComplete, onBurst = () => {}) {
+export function createFireworks(canvas, onComplete, onBurst = () => {}, onLift = () => {}) {
   const ctx = canvas.getContext("2d", { alpha: false });
   const colors = ["#ffd77d", "#f4a5be", "#b7c9ff", "#fff1d1", "#e8a0a0"];
   const bursts = [
@@ -17,6 +17,7 @@ export function createFireworks(canvas, onComplete, onBurst = () => {}) {
   let elapsed = 0;
   let lastFrame = null;
   let nextBurst = 0;
+  let nextLift = 0;
   let frame = 0;
   let running = false;
 
@@ -32,7 +33,7 @@ export function createFireworks(canvas, onComplete, onBurst = () => {}) {
   }
 
   function explode(burst) {
-    onBurst();
+    onBurst({ pan: (burst.x - 0.5) * 1.4, large: nextBurst === bursts.length - 1 });
     const startX = burst.x * width;
     const startY = burst.y * height;
     for (let i = 0; i < 44; i++) {
@@ -83,6 +84,10 @@ export function createFireworks(canvas, onComplete, onBurst = () => {}) {
     const delta = lastFrame === null ? 0 : Math.max(0, now - lastFrame);
     lastFrame = now;
     elapsed += delta;
+    while (nextLift < bursts.length && elapsed >= bursts[nextLift].at - 250) {
+      const burst = bursts[nextLift++];
+      if (elapsed < burst.at) onLift({ pan: (burst.x - 0.5) * 1.4 });
+    }
     while (nextBurst < bursts.length && elapsed >= bursts[nextBurst].at) {
       explode(bursts[nextBurst]);
       nextBurst++;

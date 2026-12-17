@@ -117,7 +117,7 @@ export function createBirthdayMusic() {
     };
   }
 
-  function playNoise(when, { duration, frequency, endFrequency, peak, attack = .008, type = "lowpass" }) {
+  function playNoise(when, { duration, frequency, endFrequency, peak, attack = .008, type = "lowpass", output = master }) {
     const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) {
@@ -137,30 +137,46 @@ export function createBirthdayMusic() {
     envelope.gain.exponentialRampToValueAtTime(.0001, when + duration);
     source.connect(filter);
     filter.connect(envelope);
-    envelope.connect(master);
+    envelope.connect(output);
     trackEffect(source, filter, envelope);
     source.start(when);
     source.stop(when + duration);
   }
 
-  function playFirework(when) {
-    // A rounded, percussive boom: low thump and body, with no high crackle or whistle.
-    playNoise(when, { duration: .42, frequency: 360, endFrequency: 120, peak: .65, attack: .005 });
-    for (const [frequency, peak, duration] of [[82, .44, .5], [123, .16, .32]]) {
-      const boom = context.createOscillator();
-      boom.type = "sine";
-      boom.frequency.setValueAtTime(frequency, when);
-      boom.frequency.exponentialRampToValueAtTime(frequency * .88, when + .18);
-      const envelope = context.createGain();
-      envelope.gain.setValueAtTime(.0001, when);
-      envelope.gain.exponentialRampToValueAtTime(peak, when + .008);
-      envelope.gain.exponentialRampToValueAtTime(peak * .35, when + .1);
-      envelope.gain.exponentialRampToValueAtTime(.0001, when + duration);
-      boom.connect(envelope);
-      envelope.connect(master);
-      trackEffect(boom, envelope);
-      boom.start(when);
-      boom.stop(when + duration + .02);
+  function playFirework(when, detail, lift) {
+    const panner = context.createStereoPanner?.();
+    const output = panner || master;
+    if (panner) {
+      panner.pan.value = detail.pan ?? 0;
+      panner.connect(master);
+    }
+    const tone = context.createOscillator();
+    const envelope = context.createGain();
+    const large = detail.large;
+    const length = lift ? .25 : large ? .88 : .58;
+    const pitch = lift ? 710 + Math.random() * 150 : 110 + Math.random() * 25;
+    tone.frequency.setValueAtTime(pitch, when);
+    tone.frequency.exponentialRampToValueAtTime(lift ? pitch * 2.2 : 45, when + length * .72);
+    envelope.gain.setValueAtTime(.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(lift ? .038 : large ? .37 : .25, when + (lift ? .13 : .007));
+    envelope.gain.exponentialRampToValueAtTime(.0001, when + length);
+    tone.connect(envelope);
+    envelope.connect(output);
+    // The tone outlasts the noise voices, so it also owns their shared panner.
+    trackEffect(tone, envelope, ...(panner ? [panner] : []));
+    tone.start(when);
+    tone.stop(when + length + .015);
+    if (lift) {
+      playNoise(when, { duration: .24, frequency: 600, endFrequency: 2400, peak: .18, attack: .11, type: "bandpass", output });
+      return;
+    }
+    playNoise(when, { duration: .38, frequency: 3600, endFrequency: 150, peak: large ? .67 : .47, attack: .003, output });
+    playNoise(when + .105, { duration: .28, frequency: 680, endFrequency: 160, peak: .21, output });
+    const pops = large ? 10 : 5;
+    for (let i = 0; i < pops; i++) {
+      const offset = .14 + (i + Math.random()) / pops * (length - .21);
+      playNoise(when + offset, { duration: .024 + Math.random() * .04, frequency: 3300 + Math.random() * 1700,
+        endFrequency: 1100, peak: .24 * (1 - offset / length), attack: .002, type: "bandpass", output });
     }
   }
 
@@ -226,8 +242,8 @@ export function createBirthdayMusic() {
       playNoise(when, { duration: .85, frequency: 1100, endFrequency: 420, peak: .5, attack: .12, type: "bandpass" });
       return;
     }
-    if (kind === "firework") {
-      playFirework(when);
+    if (kind === "firework" || kind === "firework-lift") {
+      playFirework(when, detail, kind === "firework-lift");
       return;
     }
     if (kind === "award") {

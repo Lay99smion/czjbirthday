@@ -13,7 +13,7 @@ test("the rendered lights trigger five rising cues, then one star before firewor
     track.update(state);
     track.update(state); // Resize/re-render of the same frame must stay silent.
   }
-  assert.deepEqual(cues.map(({ kind, tier }) => [kind, tier]), [
+  assert.deepEqual(cues.filter(({ kind }) => kind.startsWith("cake-")).map(({ kind, tier }) => [kind, tier]), [
     ...Array.from({ length: 5 }, (_, tier) => ["cake-rise", tier]),
     ["cake-star", undefined],
   ]);
@@ -23,6 +23,11 @@ test("the rendered lights trigger five rising cues, then one star before firewor
   }
   assert.ok(cues[5].seconds > 11.2 && cues[5].seconds < 11.4);
   assert.ok(cues[5].seconds < CAKE_FIREWORKS_START);
+  const bursts = cues.filter(({kind}) => kind === "firework");
+  assert.equal(bursts.length, 11);
+  assert.ok(Math.abs(bursts[0].seconds - CAKE_FIREWORKS_START - 0.18) < 1 / 60);
+  assert.ok(cues.find(cue => cue.kind === "firework-lift").seconds < bursts[0].seconds);
+  assert.ok(bursts[0].tier.pan < 0 && bursts[1].tier.pan > 0);
 });
 
 test("resuming and switching to a fallback do not replay consumed cues", () => {
